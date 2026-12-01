@@ -13,6 +13,22 @@ jobs:
       - uses: actions/checkout@v4
       - name: Clone zed (pinned tag)
         run: git clone --depth 1 --branch "${{ inputs.zed_tag }}" https://github.com/zed-industries/zed.git zed
+      - name: Apply upstream settings-template fix
+        # eval-cli generates an invalid user-settings JSON because the raw-string
+        # template ends in `}}"` — the trailing quote lands inside the string and
+        # settings migration fails with "trailing characters" on every run.
+        # Present in v1.30.2 and main since 2025-09. Remove the stray quote.
+        run: |
+          cd zed
+          python3 - <<'PYEOF'
+          path = "crates/eval_cli/src/main.rs"
+          src = open(path).read()
+          old = '"format_on_save": "off"\n                }}"\n                "#'
+          new = '"format_on_save": "off"\n                }}\n                "#'
+          assert old in src, "template not found; upstream may have fixed this already"
+          open(path, "w").write(src.replace(old, new))
+          print("patched stray-quote bug in eval-cli settings template")
+          PYEOF
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android || true
@@ -25,6 +41,10 @@ jobs:
           docker cp "$CONTAINER_ID":/eval-cli ./eval-cli
           docker rm "$CONTAINER_ID"
           ls -la eval-cli && file eval-cli || true
+      - name: Smoke test binary
+        run: |
+          chmod +x zed/eval-cli
+          zed/eval-cli --help | head -5
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
