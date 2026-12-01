@@ -1,0 +1,32 @@
+name: build-eval-cli
+on:
+  workflow_dispatch:
+    inputs:
+      zed_tag:
+        description: "Zed git tag to build (e.g. v1.30.2)"
+        required: true
+        default: "v1.30.2"
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone zed (pinned tag)
+        run: git clone --depth 1 --branch "${{ inputs.zed_tag }}" https://github.com/zed-industries/zed.git zed
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android || true
+          df -h /
+      - name: Docker build (official Dockerfile, musl static)
+        run: |
+          cd zed
+          docker build --platform linux/amd64 -f crates/eval_cli/Dockerfile -t eval-cli-builder .
+          CONTAINER_ID=$(docker create eval-cli-builder /eval-cli)
+          docker cp "$CONTAINER_ID":/eval-cli ./eval-cli
+          docker rm "$CONTAINER_ID"
+          ls -la eval-cli && file eval-cli || true
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-cli-x86_64-linux-musl
+          path: zed/eval-cli
